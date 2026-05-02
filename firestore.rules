@@ -1,0 +1,90 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function getUserData(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)).data;
+    }
+
+    function isDoctor() {
+      return isSignedIn() && getUserData(request.auth.uid).role == 'doctor';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // User profiles
+    match /users/{userId} {
+      function isValidUser(data) {
+        return data.name is string && data.name.size() <= 100 &&
+               data.email is string && data.email.size() <= 100 &&
+               data.role in ['patient', 'doctor'] &&
+               data.onboarded is bool &&
+               (data.role == 'doctor' ? (data.degree is string) : true);
+      }
+
+      allow get: if isOwner(userId) || (isDoctor() && resource.data.role == 'patient' && resource.data.sharingEnabled == true);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && 
+                      request.resource.data.role == resource.data.role; // Role cannot change
+    }
+
+    // Medical Records
+    match /records/{recordId} {
+      function isValidRecord(data) {
+        return data.patientId is string && data.patientId == request.auth.uid &&
+               data.fileURL is string && data.fileURL.size() <= 1000 &&
+               data.type in ['prescription', 'report'] &&
+               data.createdAt == request.time;
+      }
+
+      // Patients can see their own records. 
+      // Doctors can see records of patients who have shared them.
+      allow list: if isSignedIn() && (
+        request.query.limit <= 100 && (
+          (request.auth.uid == resource.data.patientId) ||
+          (isDoctor() && getUserData(resource.data.patientId).sharingEnabled == true)
+        )
+      );
+      
+      allow get: if isSignedIn() && (
+        (request.auth.uid == resource.data.patientId) ||
+        (isDoctor() && getUserData(resource.data.patientId).sharingEnabled == true)
+      );
+
+      allow create: if isSignedIn() && isValidRecord(request.resource.data);
+      allow delete: if isSignedIn() && resource.data.patientId == request.auth.uid;
+    }
+
+    // Reminders
+    match /reminders/{reminderId} {
+      function isValidReminder(data) {
+        return data.userId is string && data.userId == request.auth.uid &&
+               data.title is string && data.title.size() <= 200 &&
+               data.time is string &&
+               data.type in ['medication', 'appointment', 'routine'];
+      }
+
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidReminder(request.resource.data);
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid && isValidReminder(request.resource.data);
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+  }
+}
