@@ -15,7 +15,6 @@ import Reminders from './pages/patient/Reminders';
 import DoctorDashboard from './pages/doctor/Dashboard';
 import PatientView from './pages/doctor/PatientView';
 import Navbar from './components/ui/Navbar';
-import HealthuChat from './components/HealthuChat';
 
 function ProtectedRoute({ children, role }: { children: ReactNode, role?: 'patient' | 'doctor' }) {
   const { user, userData, loading } = useAuth();
@@ -85,7 +84,7 @@ function AppContent() {
             <Route path="/" element={<Navigate to="/login" />} />
           </Routes>
         </main>
-        {user && <HealthuChat />}
+     
       </div>
     </Router>
   );
